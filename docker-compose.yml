@@ -38,6 +38,8 @@ services:
       - TILE_COLS=${TILE_COLS}
       - TILE_ROWS=${TILE_ROWS}
       - MAX_ITER=${MAX_ITER}
+      - C_REAL=${C_REAL}
+      - C_IMAG=${C_IMAG}
     depends_on:
       broker:
         condition: service_healthy

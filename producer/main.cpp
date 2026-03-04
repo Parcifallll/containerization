@@ -52,9 +52,10 @@ int main() {
     int broker_port = 5672;
     if (const char* v = getenv("BROKER_PORT")) broker_port = atoi(v);
 
-    srand(static_cast<unsigned>(time(nullptr)));
-    double c_real = -0.8 + ((double)rand() / RAND_MAX) * 0.4;
-    double c_imag = -0.2 + ((double)rand() / RAND_MAX) * 0.4;
+    double c_real = -0.7269;
+    double c_imag = 0.1889;
+    if (const char* v = getenv("C_REAL")) c_real = atof(v);
+    if (const char* v = getenv("C_IMAG")) c_imag = atof(v);
     std::cout << "[producer] image " << IMAGE_WIDTH << "x" << IMAGE_HEIGHT
               << ", tiles " << TILE_COLS << "x" << TILE_ROWS << "\n";
 

@@ -61,8 +61,8 @@
     },
     {
       "id": 3,
-      "title": "\u041f\u043b\u0438\u0442\u043a\u0438 \u043f\u043e \u0432\u043e\u0440\u043a\u0435\u0440\u0430\u043c (\u0442\u0435\u043a\u0443\u0449\u0438\u0439 \u0437\u0430\u043f\u0443\u0441\u043a)",
-      "type": "barchart",
+      "title": "Tiles/sec \u043f\u043e \u0432\u043e\u0440\u043a\u0435\u0440\u0430\u043c",
+      "type": "timeseries",
       "gridPos": {
         "x": 12,
         "y": 8,
@@ -74,12 +74,8 @@
         "uid": "prometheus-ds"
       },
       "options": {
-        "orientation": "vertical",
-        "groupWidth": 0.7,
-        "barWidth": 0.97,
-        "fillOpacity": 80,
         "tooltip": {
-          "mode": "single"
+          "mode": "multi"
         },
         "legend": {
           "displayMode": "list",
@@ -88,9 +84,8 @@
       },
       "targets": [
         {
-          "expr": "worker_tasks_processed_total",
+          "expr": "rate(worker_tasks_processed_total[10s])",
           "legendFormat": "{{instance}}",
-          "instant": true,
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-ds"
@@ -102,7 +97,18 @@
           "unit": "short",
           "min": 0
         }
-      }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "Value": "Tiles",
+              "instance": "Worker"
+            }
+          }
+        }
+      ]
     },
     {
       "id": 4,
