@@ -3,68 +3,181 @@
   "uid": "fractal01",
   "schemaVersion": 38,
   "version": 1,
-  "refresh": "2s",
-  "time": { "from": "now-5m", "to": "now" },
+  "refresh": "5s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
   "panels": [
     {
       "id": 1,
-      "title": "CPU Usage %",
+      "title": "CPU per worker container (%)",
       "type": "timeseries",
-      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 8 },
-      "datasource": { "type": "prometheus", "uid": "prometheus-ds" },
-      "targets": [{
-        "expr": "100 - (avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5s])) * 100)",
-        "legendFormat": "CPU %",
-        "datasource": { "type": "prometheus", "uid": "prometheus-ds" }
-      }]
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-ds"
+      },
+      "targets": [
+        {
+          "expr": "irate(container_cpu_usage_seconds_total{name=~\"fractal-worker.*\"}[60s]) * 100",
+          "legendFormat": "{{name}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-ds"
+          }
+        }
+      ]
     },
     {
       "id": 2,
-      "title": "Tiles processed per worker",
+      "title": "Tiles/sec (\u0432\u0441\u044f \u0441\u0438\u0441\u0442\u0435\u043c\u0430)",
       "type": "timeseries",
-      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
-      "datasource": { "type": "prometheus", "uid": "prometheus-ds" },
-      "targets": [{
-        "expr": "worker_tasks_processed_total",
-        "legendFormat": "worker {{instance}}",
-        "datasource": { "type": "prometheus", "uid": "prometheus-ds" }
-      }]
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-ds"
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(worker_tasks_processed_total[10s]))",
+          "legendFormat": "tiles/sec",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-ds"
+          }
+        }
+      ]
     },
     {
       "id": 3,
-      "title": "Compute time per worker (ms)",
-      "type": "timeseries",
-      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
-      "datasource": { "type": "prometheus", "uid": "prometheus-ds" },
-      "targets": [{
-        "expr": "worker_compute_ms_total",
-        "legendFormat": "worker {{instance}}",
-        "datasource": { "type": "prometheus", "uid": "prometheus-ds" }
-      }]
+      "title": "\u041f\u043b\u0438\u0442\u043a\u0438 \u043f\u043e \u0432\u043e\u0440\u043a\u0435\u0440\u0430\u043c (\u0442\u0435\u043a\u0443\u0449\u0438\u0439 \u0437\u0430\u043f\u0443\u0441\u043a)",
+      "type": "barchart",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-ds"
+      },
+      "options": {
+        "orientation": "vertical",
+        "groupWidth": 0.7,
+        "barWidth": 0.97,
+        "fillOpacity": 80,
+        "tooltip": {
+          "mode": "single"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "expr": "worker_tasks_processed_total",
+          "legendFormat": "{{instance}}",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-ds"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        }
+      }
     },
     {
       "id": 4,
-      "title": "Tasks in broker queue",
-      "type": "timeseries",
-      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
-      "datasource": { "type": "prometheus", "uid": "prometheus-ds" },
-      "targets": [{
-        "expr": "broker_tasks_in_queue",
-        "legendFormat": "tasks waiting",
-        "datasource": { "type": "prometheus", "uid": "prometheus-ds" }
-      }]
+      "title": "\u0412\u0440\u0435\u043c\u044f \u0440\u0435\u043d\u0434\u0435\u0440\u0430 \u043f\u043e \u043a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u0443 \u0432\u043e\u0440\u043a\u0435\u0440\u043e\u0432 (\u0441\u0435\u043a)",
+      "type": "barchart",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-ds"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 80
+          }
+        }
+      },
+      "targets": [
+        {
+          "expr": "fractal_render_duration_seconds",
+          "legendFormat": "{{workers}} workers",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-ds"
+          }
+        }
+      ],
+      "options": {
+        "orientation": "vertical",
+        "xTickLabelRotation": 0,
+        "groupWidth": 0.7,
+        "barWidth": 0.97,
+        "fillOpacity": 80,
+        "tooltip": {
+          "mode": "single"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
     },
     {
       "id": 5,
-      "title": "Results in broker queue",
+      "title": "\u0417\u0430\u0434\u0430\u0447\u0438 \u0432 \u043e\u0447\u0435\u0440\u0435\u0434\u0438 \u0431\u0440\u043e\u043a\u0435\u0440\u0430",
       "type": "timeseries",
-      "gridPos": { "x": 12, "y": 16, "w": 12, "h": 8 },
-      "datasource": { "type": "prometheus", "uid": "prometheus-ds" },
-      "targets": [{
-        "expr": "broker_results_in_queue",
-        "legendFormat": "results waiting",
-        "datasource": { "type": "prometheus", "uid": "prometheus-ds" }
-      }]
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-ds"
+      },
+      "targets": [
+        {
+          "expr": "broker_tasks_in_queue",
+          "legendFormat": "tasks",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-ds"
+          }
+        }
+      ]
     }
   ]
 }

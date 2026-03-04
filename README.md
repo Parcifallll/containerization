@@ -58,11 +58,8 @@ monitoring/  конфиги prometheus, grafana, pushgateway, node-exporter
 ## Сгенерировать новый фрактал
 
 ```
-# первый раз - поднять всё и собрать образы
-docker-compose up --build --scale worker=4
+# поднять всё (уже запущенные не перезапускает)
+docker-compose up --scale worker=4
 
-# повторный запуск новой картинки без пересборки
-docker-compose start producer collector
-docker-compose up --scale worker=4 --no-recreate worker
 ```
 * когда все заработает - поднять в .env качество картинки до 4К (увел. колво итераций -> плиток)

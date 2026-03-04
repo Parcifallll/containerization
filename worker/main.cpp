@@ -98,7 +98,9 @@ void metrics_server(int port) {
         int cli = accept(srv, nullptr, nullptr);
         if (cli < 0) continue;
         char buf[512]; recv(cli, buf, sizeof(buf), 0);
-        const char* worker_id = getenv("WORKER_ID") ? getenv("WORKER_ID") : "0";
+        char hostname[64] = "worker";
+        gethostname(hostname, sizeof(hostname));
+        const char* worker_id = hostname;
         std::ostringstream body;
         body << "# HELP worker_tasks_processed_total Tiles rendered\n";
         body << "# TYPE worker_tasks_processed_total counter\n";
@@ -117,6 +119,7 @@ void metrics_server(int port) {
 }
 
 int main() {
+    std::this_thread::sleep_for(std::chrono::seconds(3));
     const char* broker_host = getenv("BROKER_HOST") ? getenv("BROKER_HOST") : "broker";
     int broker_port = 5672;
     if (const char* v = getenv("BROKER_PORT"))   broker_port = atoi(v);
@@ -124,6 +127,7 @@ int main() {
     if (const char* v = getenv("WORKER_METRICS_PORT")) metrics_port = atoi(v);
     std::thread(metrics_server, metrics_port).detach();
 
+    std::this_thread::sleep_for(std::chrono::seconds(3));
     int fd = connect_to_broker(broker_host, broker_port);
     if (fd < 0) { std::cerr << "[worker] failed to connect\n"; return 1; }
 
@@ -161,7 +165,9 @@ int main() {
         // push metrics to pushgateway after each tile
         {
             const char* pgw = getenv("PUSHGATEWAY_HOST") ? getenv("PUSHGATEWAY_HOST") : "pushgateway";
-            const char* wid = getenv("WORKER_ID") ? getenv("WORKER_ID") : "1";
+            char hostname[64] = "worker";
+        gethostname(hostname, sizeof(hostname));
+        const char* wid = hostname;
             int pgw_port = 9091;
             struct addrinfo hints2{}, *res2;
             hints2.ai_family = AF_INET;

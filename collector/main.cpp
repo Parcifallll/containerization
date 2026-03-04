@@ -102,6 +102,33 @@ void metrics_server(int port, int total_tiles) {
     }
 }
 
+
+void push_render_time(double seconds, int worker_count) {
+    const char* pgw = getenv("PUSHGATEWAY_HOST") ? getenv("PUSHGATEWAY_HOST") : "pushgateway";
+    struct addrinfo hints{}, *res;
+    hints.ai_family   = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(pgw, "9091", &hints, &res) != 0) return;
+    int fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    if (connect(fd, res->ai_addr, res->ai_addrlen) != 0) { freeaddrinfo(res); return; }
+    freeaddrinfo(res);
+
+    std::string wc = std::to_string(worker_count);
+    std::string body =
+        "# TYPE fractal_render_duration_seconds gauge\n"
+        "fractal_render_duration_seconds{workers=\"" + wc + "\"} " +
+        std::to_string(seconds) + "\n";
+    auto ts = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    std::string req =
+        "POST /metrics/job/collector/instance/render_" + wc + "w_" + std::to_string(ts) + " HTTP/1.1\r\n"
+        "Host: " + std::string(pgw) + "\r\n"
+        "Content-Type: text/plain\r\n"
+        "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+    send(fd, req.c_str(), req.size(), MSG_NOSIGNAL);
+    close(fd);
+}
+
 int main() {
     if (const char* v = getenv("IMAGE_WIDTH"))  IMAGE_WIDTH  = atoi(v);
     if (const char* v = getenv("IMAGE_HEIGHT")) IMAGE_HEIGHT = atoi(v);
@@ -173,5 +200,8 @@ int main() {
 
 
     save_png(output_path, image, IMAGE_WIDTH, IMAGE_HEIGHT);
+    int worker_count = 1;
+    if (const char* v = getenv("WORKER_COUNT")) worker_count = atoi(v);
+    push_render_time(total_s, worker_count);
     return 0;
 }

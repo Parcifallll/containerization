@@ -78,6 +78,8 @@ services:
       - TILE_ROWS=${TILE_ROWS}
       - OUTPUT_PATH=${OUTPUT_PATH}
       - COLLECTOR_METRICS_PORT=${COLLECTOR_METRICS_PORT}
+      - WORKER_COUNT=${WORKER_COUNT}
+      - PUSHGATEWAY_HOST=${PUSHGATEWAY_HOST}
     volumes:
       - ./output:/output
     ports:
@@ -85,6 +87,19 @@ services:
     depends_on:
       broker:
         condition: service_healthy
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:latest
+    container_name: cadvisor
+    networks:
+      - fractal-net
+    ports:
+      - "8081:8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
 
   pushgateway:
     image: prom/pushgateway:latest
@@ -115,12 +130,6 @@ services:
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--log.level=warn"
-    healthcheck:
-      test: [ "CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9090/-/ready" ]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-      start_period: 10s
     networks:
       - fractal-net
     ports:
@@ -129,17 +138,8 @@ services:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:10.4.3
     container_name: grafana
-    depends_on:
-      prometheus:
-        condition: service_healthy
-    healthcheck:
-      test: [ "CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost:3000/api/health || exit 1" ]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 30s
     networks:
       - fractal-net
     ports:
@@ -149,9 +149,12 @@ services:
       - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
       - GF_AUTH_DISABLE_LOGIN_FORM=${GF_AUTH_DISABLE_LOGIN_FORM}
       - GF_LOG_LEVEL=warn
+      - GF_SERVER_ENABLE_GZIP=true
+      - GF_LIVE_MAX_CONNECTIONS=100
     volumes:
       - ./monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
       - ./monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+
 
 networks:
   fractal-net:
