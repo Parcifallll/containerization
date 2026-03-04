@@ -1,0 +1,158 @@
+version: '3.8'
+
+name: fractal
+
+services:
+
+  broker:
+    build:
+      context: .
+      dockerfile: broker/Dockerfile
+    container_name: broker
+    networks:
+      - fractal-net
+    environment:
+      - BROKER_PORT=${BROKER_PORT}
+      - BROKER_METRICS_PORT=${BROKER_METRICS_PORT}
+    ports:
+      - "${BROKER_PORT}:5672"
+      - "${BROKER_METRICS_PORT}:9100"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 5672 || exit 1"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+  producer:
+    build:
+      context: .
+      dockerfile: producer/Dockerfile
+    container_name: producer
+    networks:
+      - fractal-net
+    environment:
+      - BROKER_HOST=${BROKER_HOST}
+      - BROKER_PORT=${BROKER_PORT}
+      - IMAGE_WIDTH=${IMAGE_WIDTH}
+      - IMAGE_HEIGHT=${IMAGE_HEIGHT}
+      - TILE_COLS=${TILE_COLS}
+      - TILE_ROWS=${TILE_ROWS}
+      - MAX_ITER=${MAX_ITER}
+    depends_on:
+      broker:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    networks:
+      - fractal-net
+    environment:
+      - BROKER_HOST=${BROKER_HOST}
+      - BROKER_PORT=${BROKER_PORT}
+      - WORKER_METRICS_PORT=${WORKER_METRICS_PORT}
+      - PUSHGATEWAY_HOST=${PUSHGATEWAY_HOST}
+    depends_on:
+      broker:
+        condition: service_healthy
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          cpus: '1.0'
+
+  collector:
+    build:
+      context: .
+      dockerfile: collector/Dockerfile
+    container_name: collector
+    networks:
+      - fractal-net
+    environment:
+      - BROKER_HOST=${BROKER_HOST}
+      - BROKER_PORT=${BROKER_PORT}
+      - IMAGE_WIDTH=${IMAGE_WIDTH}
+      - IMAGE_HEIGHT=${IMAGE_HEIGHT}
+      - TILE_COLS=${TILE_COLS}
+      - TILE_ROWS=${TILE_ROWS}
+      - OUTPUT_PATH=${OUTPUT_PATH}
+      - COLLECTOR_METRICS_PORT=${COLLECTOR_METRICS_PORT}
+    volumes:
+      - ./output:/output
+    ports:
+      - "${COLLECTOR_METRICS_PORT}:9102"
+    depends_on:
+      broker:
+        condition: service_healthy
+
+  pushgateway:
+    image: prom/pushgateway:latest
+    container_name: pushgateway
+    networks:
+      - fractal-net
+    ports:
+      - "${PUSHGATEWAY_PORT}:9091"
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: node-exporter
+    networks:
+      - fractal-net
+    ports:
+      - "9200:9100"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--collector.filesystem.ignored-mount-points=^/(sys|proc|dev|host|etc)($$|/)"
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--log.level=warn"
+    healthcheck:
+      test: [ "CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9090/-/ready" ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    networks:
+      - fractal-net
+    ports:
+      - "${PROMETHEUS_PORT}:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost:3000/api/health || exit 1" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    networks:
+      - fractal-net
+    ports:
+      - "${GRAFANA_PORT}:3000"
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=${GF_AUTH_ANONYMOUS_ENABLED}
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+      - GF_AUTH_DISABLE_LOGIN_FORM=${GF_AUTH_DISABLE_LOGIN_FORM}
+      - GF_LOG_LEVEL=warn
+    volumes:
+      - ./monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+
+networks:
+  fractal-net:
+    driver: bridge

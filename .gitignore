@@ -1,0 +1,15 @@
+
+.idea/
+cmake-build-debug/
+cmake-build-release/
+CMakeFiles/
+CMakeCache.txt
+CMakeSettings.json
+
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+.env
+/CMakeLists.txt

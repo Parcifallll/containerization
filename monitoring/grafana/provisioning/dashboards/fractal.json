@@ -1,0 +1,70 @@
+{
+  "title": "Julia Set Fractal Cluster",
+  "uid": "fractal01",
+  "schemaVersion": 38,
+  "version": 1,
+  "refresh": "2s",
+  "time": { "from": "now-5m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "title": "CPU Usage %",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus-ds" },
+      "targets": [{
+        "expr": "100 - (avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5s])) * 100)",
+        "legendFormat": "CPU %",
+        "datasource": { "type": "prometheus", "uid": "prometheus-ds" }
+      }]
+    },
+    {
+      "id": 2,
+      "title": "Tiles processed per worker",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus-ds" },
+      "targets": [{
+        "expr": "worker_tasks_processed_total",
+        "legendFormat": "worker {{instance}}",
+        "datasource": { "type": "prometheus", "uid": "prometheus-ds" }
+      }]
+    },
+    {
+      "id": 3,
+      "title": "Compute time per worker (ms)",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus-ds" },
+      "targets": [{
+        "expr": "worker_compute_ms_total",
+        "legendFormat": "worker {{instance}}",
+        "datasource": { "type": "prometheus", "uid": "prometheus-ds" }
+      }]
+    },
+    {
+      "id": 4,
+      "title": "Tasks in broker queue",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus-ds" },
+      "targets": [{
+        "expr": "broker_tasks_in_queue",
+        "legendFormat": "tasks waiting",
+        "datasource": { "type": "prometheus", "uid": "prometheus-ds" }
+      }]
+    },
+    {
+      "id": 5,
+      "title": "Results in broker queue",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 16, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus-ds" },
+      "targets": [{
+        "expr": "broker_results_in_queue",
+        "legendFormat": "results waiting",
+        "datasource": { "type": "prometheus", "uid": "prometheus-ds" }
+      }]
+    }
+  ]
+}
