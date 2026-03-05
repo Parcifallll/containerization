@@ -63,6 +63,8 @@ services:
       resources:
         limits:
           cpus: '1.0'
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
 
   collector:
     build:
@@ -83,7 +85,8 @@ services:
       - WORKER_COUNT=${WORKER_COUNT}
       - PUSHGATEWAY_HOST=${PUSHGATEWAY_HOST}
     volumes:
-      - ./output:/output
+      - output-vol:/output
+      - /var/run/docker.sock:/var/run/docker.sock:ro
     ports:
       - "${COLLECTOR_METRICS_PORT}:9102"
     depends_on:
@@ -161,3 +164,5 @@ services:
 networks:
   fractal-net:
     driver: bridge
+volumes:
+  output-vol:

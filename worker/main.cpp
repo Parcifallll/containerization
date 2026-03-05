@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include <netdb.h>
 #include <cerrno>
+#include <cstdio>
 #include "../common/protocol.h"
 
 std::atomic<uint64_t> tasks_processed{0};
@@ -98,20 +99,15 @@ void metrics_server(int port) {
         int cli = accept(srv, nullptr, nullptr);
         if (cli < 0) continue;
         char buf[512]; recv(cli, buf, sizeof(buf), 0);
-        char hostname[64] = "worker";
-        gethostname(hostname, sizeof(hostname));
-        const char* worker_id = hostname;
         std::ostringstream body;
-        body << "# HELP worker_tasks_processed_total Tiles rendered\n";
-        body << "# TYPE worker_tasks_processed_total counter\n";
-        body << "worker_tasks_processed_total{worker=\"" << worker_id << "\"} " << tasks_processed.load() << "\n";
-        body << "# HELP worker_compute_ms_total Total ms spent computing\n";
-        body << "# TYPE worker_compute_ms_total counter\n";
-        body << "worker_compute_ms_total{worker=\"" << worker_id << "\"} " << compute_ms_total.load() << "\n";
+        body << "# TYPE worker_tasks_processed_total counter\n"
+             << "worker_tasks_processed_total " << tasks_processed.load() << "\n"
+             << "# TYPE worker_compute_ms_total counter\n"
+             << "worker_compute_ms_total " << compute_ms_total.load() << "\n";
         std::string b = body.str();
         std::ostringstream resp;
-        resp << "HTTP/1.1 200 OK\r\nContent-Type: text/plain; version=0.0.4\r\n";
-        resp << "Content-Length: " << b.size() << "\r\n\r\n" << b;
+        resp << "HTTP/1.1 200 OK\r\nContent-Type: text/plain; version=0.0.4\r\n"
+             << "Content-Length: " << b.size() << "\r\n\r\n" << b;
         std::string r = resp.str();
         send(cli, r.c_str(), r.size(), MSG_NOSIGNAL);
         close(cli);
@@ -119,19 +115,37 @@ void metrics_server(int port) {
 }
 
 int main() {
-    std::this_thread::sleep_for(std::chrono::seconds(3));
-    const char* broker_host = getenv("BROKER_HOST") ? getenv("BROKER_HOST") : "broker";
-    int broker_port = 5672;
-    if (const char* v = getenv("BROKER_PORT"))   broker_port = atoi(v);
     int metrics_port = 9101;
     if (const char* v = getenv("WORKER_METRICS_PORT")) metrics_port = atoi(v);
+    const char* broker_host = getenv("BROKER_HOST") ? getenv("BROKER_HOST") : "broker";
+    int broker_port = 5672;
+    if (const char* v = getenv("BROKER_PORT")) broker_port = atoi(v);
+
     std::thread(metrics_server, metrics_port).detach();
 
-    std::this_thread::sleep_for(std::chrono::seconds(3));
     int fd = connect_to_broker(broker_host, broker_port);
     if (fd < 0) { std::cerr << "[worker] failed to connect\n"; return 1; }
 
+
+    char short_id[64];
+    gethostname(short_id, sizeof(short_id));
+    std::string wid = "worker-unknown";
+    std::string cmd = std::string("curl -s --unix-socket /var/run/docker.sock http:/v1.41/containers/") + short_id + "/json | jq -r .Name | sed 's/^\\///'";
+    FILE* pipe = popen(cmd.c_str(), "r");
+    if (pipe) {
+        char buffer[128];
+        std::string result;
+        while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
+            result += buffer;
+        }
+        pclose(pipe);
+
+        if (!result.empty() && result.back() == '\n') result.pop_back();
+        if (!result.empty()) wid = result;
+    }
+
     int idle_count = 0;
+
     while (true) {
         send_frame(fd, GET_TASK, nullptr, 0);
 
@@ -139,7 +153,7 @@ int main() {
         if (!recv_frame_header(fd, type, length)) { std::cerr << "[worker] connection lost\n"; break; }
 
         if (type == NO_TASK) {
-            if (tasks_processed > 0 && ++idle_count > 20) {
+            if (tasks_processed > 0 && ++idle_count > 300) {
                 break;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -165,9 +179,6 @@ int main() {
         // push metrics to pushgateway after each tile
         {
             const char* pgw = getenv("PUSHGATEWAY_HOST") ? getenv("PUSHGATEWAY_HOST") : "pushgateway";
-            char hostname[64] = "worker";
-        gethostname(hostname, sizeof(hostname));
-        const char* wid = hostname;
             int pgw_port = 9091;
             struct addrinfo hints2{}, *res2;
             hints2.ai_family = AF_INET;
@@ -177,13 +188,13 @@ int main() {
                 if (connect(pfd, res2->ai_addr, res2->ai_addrlen) == 0) {
                     std::string body =
                         "# TYPE worker_tasks_processed_total counter\n"
-                        "worker_tasks_processed_total{worker=\"" + std::string(wid) + "\"} " +
+                        "worker_tasks_processed_total{worker=\"" + wid + "\"} " +
                         std::to_string(tasks_processed.load()) + "\n" +
                         "# TYPE worker_compute_ms_total counter\n"
-                        "worker_compute_ms_total{worker=\"" + std::string(wid) + "\"} " +
+                        "worker_compute_ms_total{worker=\"" + wid + "\"} " +
                         std::to_string(compute_ms_total.load()) + "\n";
                     std::string req =
-                        "POST /metrics/job/worker/instance/" + std::string(wid) + " HTTP/1.1\r\n"
+                        "POST /metrics/job/worker/instance/" + wid + " HTTP/1.1\r\n"
                         "Host: " + std::string(pgw) + "\r\n"
                         "Content-Type: text/plain\r\n"
                         "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;

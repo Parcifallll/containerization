@@ -1,6 +1,7 @@
 #include <iostream>
 #include <vector>
 #include <cstdlib>
+#include <ctime>
 #include <cstring>
 #include <cstdio>
 #include <thread>
@@ -15,6 +16,8 @@
 #include <netdb.h>
 #include <cerrno>
 #include <png.h>
+#include <fstream>
+#include <map>
 #include "../common/protocol.h"
 
 static int IMAGE_WIDTH  = 1920;
@@ -84,14 +87,16 @@ void metrics_server(int port, int total_tiles) {
     while (true) {
         int cli = accept(srv, nullptr, nullptr);
         if (cli < 0) continue;
-        char buf[512]; recv(cli, buf, sizeof(buf), 0);
+        char buf[1024]; recv(cli, buf, sizeof(buf), 0);
+
         std::ostringstream body;
-        body << "# HELP collector_tiles_collected_total Tiles assembled\n";
-        body << "# TYPE collector_tiles_collected_total counter\n";
+        body << "# HELP collector_tiles_collected_total Tiles collected\n";
+        body << "# TYPE collector_tiles_collected_total gauge\n";
         body << "collector_tiles_collected_total " << tiles_collected.load() << "\n";
         body << "# HELP collector_tiles_total Total tiles expected\n";
         body << "# TYPE collector_tiles_total gauge\n";
         body << "collector_tiles_total " << total_tiles << "\n";
+
         std::string b = body.str();
         std::ostringstream resp;
         resp << "HTTP/1.1 200 OK\r\nContent-Type: text/plain; version=0.0.4\r\n";
@@ -102,52 +107,76 @@ void metrics_server(int port, int total_tiles) {
     }
 }
 
+int get_worker_count_from_docker() {
+    FILE* pipe = popen("curl --unix-socket /var/run/docker.sock http://localhost/containers/json | jq '[.[] | select(.Names[0] | contains(\"fractal-worker\"))] | length'", "r");
+    if (!pipe) {
+        std::cerr << "[collector] Failed to run Docker count command\n";
+        return 1;
+    }
 
-void push_render_time(double seconds, int worker_count) {
+    char buffer[128];
+    std::string result;
+    while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
+        result += buffer;
+    }
+    pclose(pipe);
+
+    int count = 1;
+    try {
+        count = std::stoi(result);
+        if (count < 1) count = 1;
+    } catch (...) {
+        std::cerr << "[collector] Failed to parse worker count: " << result << "\n";
+    }
+    std::cout << "[collector] Detected " << count << " worker containers via Docker API\n";
+    return count;
+}
+
+void push_all_render_times(const std::map<int, double>& history) {
     const char* pgw = getenv("PUSHGATEWAY_HOST") ? getenv("PUSHGATEWAY_HOST") : "pushgateway";
+    int pgw_port = 9091;
     struct addrinfo hints{}, *res;
     hints.ai_family   = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
     if (getaddrinfo(pgw, "9091", &hints, &res) != 0) return;
-    int fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
-    if (connect(fd, res->ai_addr, res->ai_addrlen) != 0) { freeaddrinfo(res); return; }
-    freeaddrinfo(res);
-
-    std::string wc = std::to_string(worker_count);
-    std::string body =
-        "# TYPE fractal_render_duration_seconds gauge\n"
-        "fractal_render_duration_seconds{workers=\"" + wc + "\"} " +
-        std::to_string(seconds) + "\n";
-    auto ts = std::chrono::duration_cast<std::chrono::seconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
+    int pfd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    if (connect(pfd, res->ai_addr, res->ai_addrlen) != 0) { freeaddrinfo(res); return; }
+    std::ostringstream body;
+    body << "# TYPE fractal_render_duration_seconds gauge\n";
+    for (const auto& entry : history) {
+        body << "fractal_render_duration_seconds{workers=\"" << entry.first << "\"} " << entry.second << "\n";
+    }
     std::string req =
-        "POST /metrics/job/collector/instance/render_" + wc + "w_" + std::to_string(ts) + " HTTP/1.1\r\n"
+        "POST /metrics/job/fractal_render HTTP/1.1\r\n"
         "Host: " + std::string(pgw) + "\r\n"
         "Content-Type: text/plain\r\n"
-        "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
-    send(fd, req.c_str(), req.size(), MSG_NOSIGNAL);
-    close(fd);
+        "Content-Length: " + std::to_string(body.str().size()) + "\r\n\r\n" + body.str();
+    send(pfd, req.c_str(), req.size(), MSG_NOSIGNAL);
+    close(pfd);
+    freeaddrinfo(res);
 }
 
 int main() {
+    std::cout << std::unitbuf;
+
+    const char* broker_host = getenv("BROKER_HOST") ? getenv("BROKER_HOST") : "broker";
+    int broker_port = 5672;
+    if (const char* v = getenv("BROKER_PORT")) broker_port = atoi(v);
     if (const char* v = getenv("IMAGE_WIDTH"))  IMAGE_WIDTH  = atoi(v);
     if (const char* v = getenv("IMAGE_HEIGHT")) IMAGE_HEIGHT = atoi(v);
     if (const char* v = getenv("TILE_COLS"))    TILE_COLS    = atoi(v);
     if (const char* v = getenv("TILE_ROWS"))    TILE_ROWS    = atoi(v);
-
-    const char* broker_host = getenv("BROKER_HOST") ? getenv("BROKER_HOST") : "broker";
     const char* output_path = getenv("OUTPUT_PATH") ? getenv("OUTPUT_PATH") : "/output/fractal.png";
-    int broker_port  = 5672;
     int metrics_port = 9102;
-    if (const char* v = getenv("BROKER_PORT"))             broker_port  = atoi(v);
-    if (const char* v = getenv("COLLECTOR_METRICS_PORT"))  metrics_port = atoi(v);
+    if (const char* v = getenv("COLLECTOR_METRICS_PORT")) metrics_port = atoi(v);
 
     int total_tiles = TILE_COLS * TILE_ROWS;
-    int tile_w      = IMAGE_WIDTH  / TILE_COLS;
-    int tile_h      = IMAGE_HEIGHT / TILE_ROWS;
-    std::thread(metrics_server, metrics_port, total_tiles).detach();
+    int tile_w = IMAGE_WIDTH  / TILE_COLS;
+    int tile_h = IMAGE_HEIGHT / TILE_ROWS;
 
     std::vector<uint8_t> image(IMAGE_WIDTH * IMAGE_HEIGHT * 3, 0);
+
+    std::thread(metrics_server, metrics_port, total_tiles).detach();
 
     int fd = connect_to_broker(broker_host, broker_port);
     if (fd < 0) { std::cerr << "[collector] failed to connect\n"; return 1; }
@@ -155,31 +184,25 @@ int main() {
     auto start = std::chrono::steady_clock::now();
     int collected = 0;
     int idle_count = 0;
-
     while (collected < total_tiles) {
         send_frame(fd, GET_RESULT, nullptr, 0);
 
         FrameType type; uint32_t length;
-        if (!recv_frame_header(fd, type, length)) { std::cerr << "[collector] connection lost\n"; break; }
-
+        if (!recv_frame_header(fd, type, length)) { std::cerr << "[collector] recv failed\n"; break; }
         if (type == NO_RESULT) {
             if (++idle_count > 600) { std::cerr << "[collector] timeout\n"; break; }
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             continue;
         }
         idle_count = 0;
-
         if (type != DELIVER_RESULT || length < RESULT_HEADER_SIZE) {
             if (length > 0) { std::vector<uint8_t> tmp(length); recv_all(fd, tmp.data(), length); }
             continue;
         }
-
         std::vector<uint8_t> payload(length);
         if (!recv_all(fd, payload.data(), length)) break;
-
         ResultHeader rh = deserialize_result_header(payload.data());
         const uint8_t* pixels = payload.data() + RESULT_HEADER_SIZE;
-
         for (uint32_t py = 0; py < rh.tile_height; py++) {
             int global_y = rh.tile_y * tile_h + py;
             int global_x = rh.tile_x * tile_w;
@@ -187,21 +210,57 @@ int main() {
             size_t src_off = py * rh.tile_width * 3;
             memcpy(image.data() + dst_off, pixels + src_off, rh.tile_width * 3);
         }
-
         collected++;
         tiles_collected++;
         double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         std::cout << "[collector] tile(" << rh.tile_x << "," << rh.tile_y << ")"
                   << " [" << collected << "/" << total_tiles << "] elapsed=" << elapsed << "s\n";
     }
-
     close(fd);
     double total_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 
+    int worker_count = get_worker_count_from_docker();
+
+
+    std::map<int, double> history;
+    std::ifstream history_file("/output/render_history.csv");
+    std::string line;
+    if (history_file.is_open()) {
+        if (std::getline(history_file, line)) {  // Пропустить header
+            std::cout << "[collector] Skipped header: " << line << std::endl;
+        }
+        while (std::getline(history_file, line)) {
+            std::istringstream iss(line);
+            std::string w_str, t_str;
+            if (std::getline(iss, w_str, ',') && std::getline(iss, t_str)) {
+                int w = std::stoi(w_str);
+                double t = std::stod(t_str);
+                history[w] = t;  // Обновляем последний для этого w
+            }
+        }
+        history_file.close();
+    } else {
+        std::cout << "[collector] No history file found, starting new." << std::endl;
+    }
+
+
+    history[worker_count] = total_s;
+
+
+    std::ofstream out_file("/output/render_history.csv");
+    if (out_file.is_open()) {
+        out_file << "workers,time\n";
+        for (const auto& entry : history) {
+            out_file << entry.first << "," << entry.second << "\n";
+        }
+        out_file.close();
+    } else {
+        std::cerr << "[collector] Failed to write history file\n";
+    }
+
+
+    push_all_render_times(history);
 
     save_png(output_path, image, IMAGE_WIDTH, IMAGE_HEIGHT);
-    int worker_count = 1;
-    if (const char* v = getenv("WORKER_COUNT")) worker_count = atoi(v);
-    push_render_time(total_s, worker_count);
     return 0;
 }
