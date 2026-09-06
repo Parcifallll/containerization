@@ -54,6 +54,8 @@ monitoring/  конфиги prometheus, grafana, pushgateway, node-exporter
 - Grafana показывает CPU хоста, плитки по каждому воркеру, очереди брокера
 - Pushgateway хранит метрики воркеров после их завершения
 - node-exporter собирает CPU метрики хоста
+<img width="1280" height="633" alt="Grafana" src="https://github.com/user-attachments/assets/6aba3f76-5aa3-4213-b6c2-20b436c5e358" />
+
 
 ## Сгенерировать новый фрактал
 
